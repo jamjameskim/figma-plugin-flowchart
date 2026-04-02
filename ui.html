@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<title>FlowMap</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: 'Inter', -apple-system, sans-serif;
+  font-size: 12px; color: #1a1a1a;
+  background: #f5f5f5; overflow-x: hidden;
+}
+
+/* ── 탭 ── */
+.tabs {
+  display: flex; background: #fff;
+  border-bottom: 1px solid #e5e5e5;
+  position: sticky; top: 0; z-index: 10;
+}
+.tab {
+  flex: 1; padding: 10px 0; text-align: center;
+  cursor: pointer; font-size: 11px; font-weight: 500;
+  color: #888; border-bottom: 2px solid transparent;
+  transition: all 0.15s;
+}
+.tab.active { color: #4C6FFF; border-bottom-color: #4C6FFF; }
+
+/* ── 패널 ── */
+.panel { display: none; padding: 12px; }
+.panel.active { display: block; }
+
+/* ── 섹션 ── */
+.section-title {
+  font-size: 10px; font-weight: 600; color: #888;
+  text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px;
+}
+
+/* ── 즉시 연결 토글 ── */
+.instant-row {
+  display: flex; align-items: center; justify-content: space-between;
+  background: #fff; border: 1px solid #e8e8e8;
+  border-radius: 8px; padding: 9px 12px; margin-bottom: 10px;
+}
+.instant-label { font-size: 11px; font-weight: 500; color: #333; }
+.instant-sub   { font-size: 10px; color: #999; margin-top: 1px; }
+.toggle-wrap { position: relative; width: 36px; height: 20px; flex-shrink: 0; }
+.toggle-wrap input { opacity: 0; width: 0; height: 0; }
+.toggle-slider {
+  position: absolute; inset: 0; background: #ddd;
+  border-radius: 20px; cursor: pointer; transition: 0.2s;
+}
+.toggle-slider:before {
+  content: ''; position: absolute;
+  width: 14px; height: 14px; left: 3px; top: 3px;
+  background: #fff; border-radius: 50%; transition: 0.2s;
+}
+input:checked + .toggle-slider { background: #4C6FFF; }
+input:checked + .toggle-slider:before { transform: translateX(16px); }
+
+/* ── 선택 프리뷰 ── */
+.selection-preview {
+  background: #fff; border: 1.5px solid #e8e8e8;
+  border-radius: 8px; padding: 12px; margin-bottom: 10px;
+  text-align: center; transition: border-color 0.2s;
+}
+.selection-preview.ready { border-color: #4C6FFF; background: #f8f9ff; }
+.preview-empty { color: #aaa; font-size: 11px; line-height: 1.6; }
+.preview-empty .preview-icon { font-size: 20px; margin-bottom: 4px; }
+.preview-frames {
+  display: flex; align-items: center; gap: 8px; justify-content: center;
+}
+.preview-frame {
+  background: #EEF1FF; border: 1px solid #c5cfff;
+  border-radius: 6px; padding: 6px 10px;
+  font-size: 11px; font-weight: 500; color: #4C6FFF;
+  max-width: 100px; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.preview-arrow { color: #4C6FFF; font-size: 14px; flex-shrink: 0; }
+.preview-hint { font-size: 10px; color: #888; margin-top: 6px; }
+
+/* ── 인터랙션 타입 ── */
+.type-grid {
+  display: grid; grid-template-columns: repeat(3, 1fr);
+  gap: 5px; margin-bottom: 10px;
+}
+.type-chip {
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 7px 4px; border-radius: 7px;
+  border: 1.5px solid #e5e5e5; cursor: pointer;
+  transition: all 0.15s; background: #fff;
+  font-size: 10px; font-weight: 500; color: #555;
+  text-align: center; line-height: 1.2;
+}
+.type-chip:hover { border-color: var(--c); color: var(--c); }
+.type-chip.selected { border-color: var(--c); background: var(--bg); color: var(--c); }
+.chip-dot-wrap { position: relative; width: 14px; height: 14px; flex-shrink: 0; }
+.chip-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--c); pointer-events: none; }
+.chip-color-input {
+  position: absolute; inset: 0; opacity: 0; cursor: pointer;
+  width: 100%; height: 100%; padding: 0; border: none;
+}
+
+/* ── 선 굵기 / 방향 ── */
+.weight-row, .dir-row { display: flex; gap: 5px; }
+.weight-btn, .dir-btn {
+  flex: 1; padding: 5px 2px; border: 1.5px solid #ddd;
+  border-radius: 6px; background: #fff; cursor: pointer;
+  font-size: 11px; font-weight: 500; color: #666;
+  transition: all 0.15s; text-align: center;
+}
+.weight-btn:hover, .dir-btn:hover { border-color: #4C6FFF; color: #4C6FFF; }
+.weight-btn.active, .dir-btn.active { border-color: #4C6FFF; background: #EEF1FF; color: #4C6FFF; }
+
+/* ── 폼 ── */
+.form-row { margin-bottom: 10px; }
+.form-label {
+  display: block; font-size: 10px; font-weight: 600;
+  color: #666; margin-bottom: 4px;
+  text-transform: uppercase; letter-spacing: 0.4px;
+}
+input[type="text"], select {
+  width: 100%; padding: 7px 10px; border: 1px solid #ddd;
+  border-radius: 6px; font-size: 11px; background: #fff;
+  color: #1a1a1a; outline: none; transition: border-color 0.15s;
+}
+input[type="text"]:focus, select:focus { border-color: #4C6FFF; }
+
+/* ── 선 종류 ── */
+.line-toggle { display: flex; gap: 5px; margin-bottom: 10px; }
+.line-btn {
+  flex: 1; padding: 6px 8px; border: 1.5px solid #ddd;
+  border-radius: 6px; background: #fff; cursor: pointer;
+  text-align: center; font-size: 10px; font-weight: 500;
+  color: #666; transition: all 0.15s;
+}
+.line-btn.active { border-color: #4C6FFF; color: #4C6FFF; background: #EEF1FF; }
+
+/* ── 버튼 ── */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  gap: 5px; padding: 7px 12px; border-radius: 6px;
+  border: none; font-size: 11px; font-weight: 500;
+  cursor: pointer; transition: all 0.15s;
+}
+.btn-primary { background: #4C6FFF; color: #fff; width: 100%; }
+.btn-primary:hover:not(:disabled) { background: #3A5CE8; }
+.btn-primary:disabled { background: #c5cfff; cursor: not-allowed; }
+.btn-ghost { background: transparent; color: #555; border: 1px solid #ddd; }
+.btn-ghost:hover { background: #f0f0f0; }
+.btn-danger { color: #E53E3E; border-color: #FED7D7; }
+.btn-danger:hover { background: #FFF5F5; }
+
+/* ── 프레임 카드 ── */
+.frame-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.frame-card {
+  display: flex; align-items: center; gap: 8px;
+  background: #fff; border: 1px solid #e8e8e8;
+  border-radius: 8px; padding: 7px 10px;
+  cursor: pointer; transition: border-color 0.15s;
+}
+.frame-card:hover { border-color: #4C6FFF; }
+.frame-num {
+  width: 22px; height: 22px; background: #EEF1FF;
+  border-radius: 4px; display: flex; align-items: center;
+  justify-content: center; font-size: 10px; font-weight: 600;
+  color: #4C6FFF; flex-shrink: 0;
+}
+.frame-name {
+  flex: 1; font-weight: 500; font-size: 11px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.remove-btn {
+  color: #ccc; cursor: pointer; font-size: 14px;
+  line-height: 1; flex-shrink: 0; transition: color 0.15s;
+}
+.remove-btn:hover { color: #E53E3E; }
+
+/* ── 연결 카드 ── */
+.conn-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.conn-card {
+  display: flex; align-items: center; gap: 8px;
+  background: #fff; border: 1px solid #e8e8e8;
+  border-radius: 8px; padding: 7px 10px;
+}
+.conn-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.conn-info { flex: 1; min-width: 0; }
+.conn-route {
+  font-size: 11px; font-weight: 500;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.conn-label { font-size: 10px; color: #999; margin-top: 1px; }
+.conn-actions { display: flex; gap: 4px; flex-shrink: 0; }
+.icon-btn {
+  width: 24px; height: 24px; border-radius: 5px;
+  border: 1px solid #e5e5e5; background: #fff;
+  cursor: pointer; display: flex; align-items: center;
+  justify-content: center; font-size: 12px; transition: all 0.15s;
+  color: #666;
+}
+.icon-btn:hover { background: #f0f0f0; }
+.icon-btn.danger:hover { background: #FFF5F5; color: #E53E3E; border-color: #FED7D7; }
+
+/* ── 빈 상태 ── */
+.empty-state {
+  text-align: center; padding: 20px 12px; color: #aaa;
+  background: #fff; border: 1.5px dashed #e0e0e0;
+  border-radius: 8px; line-height: 1.6; margin-bottom: 10px;
+}
+.empty-icon { font-size: 20px; margin-bottom: 4px; }
+
+/* ── 배치 ── */
+.arrange-grid {
+  display: grid; grid-template-columns: repeat(3, 1fr);
+  gap: 5px; margin-bottom: 10px;
+}
+.arrange-btn {
+  padding: 10px 6px; border: 1.5px solid #ddd;
+  border-radius: 7px; background: #fff; cursor: pointer;
+  text-align: center; font-size: 10px; font-weight: 500;
+  color: #555; transition: all 0.15s;
+}
+.arrange-btn:hover { border-color: #4C6FFF; color: #4C6FFF; }
+.arrange-icon { font-size: 18px; margin-bottom: 3px; }
+.gap-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.gap-row input[type="range"] { flex: 1; }
+.gap-value { font-size: 11px; color: #555; min-width: 36px; text-align: right; }
+
+/* ── 토스트 ── */
+#toast {
+  position: fixed; bottom: 12px; left: 12px; right: 12px;
+  background: #1a1a1a; color: #fff;
+  padding: 8px 12px; border-radius: 8px; font-size: 11px; font-weight: 500;
+  opacity: 0; transform: translateY(8px); transition: all 0.2s;
+  pointer-events: none; z-index: 100;
+}
+#toast.show { opacity: 1; transform: translateY(0); }
+#toast.error { background: #E53E3E; }
+
+.divider { border: none; border-top: 1px solid #eee; margin: 12px 0; }
+.row { display: flex; gap: 6px; }
+.row .btn { flex: 1; }
+.hint { color: #aaa; font-size: 10px; line-height: 1.5; }
+</style>
+</head>
+<body>
+
+<div class="tabs">
+  <div class="tab active" data-tab="connect">연결</div>
+  <div class="tab" data-tab="list">목록</div>
+  <div class="tab" data-tab="arrange">배치</div>
+</div>
+
+<!-- ── 연결 탭 ────────────────────────────────────── -->
+<div class="panel active" id="tab-connect">
+
+  <!-- 즉시 연결 토글 -->
+  <div class="instant-row">
+    <div>
+      <div class="instant-label">즉시 연결</div>
+      <div class="instant-sub">프레임 2개 선택 시 자동 연결</div>
+    </div>
+    <label class="toggle-wrap">
+      <input type="checkbox" id="toggle-instant" />
+      <span class="toggle-slider"></span>
+    </label>
+  </div>
+
+  <!-- 선택 프리뷰 -->
+  <div class="selection-preview" id="selection-preview">
+    <div class="preview-empty" id="preview-empty">
+      <div class="preview-icon">↗</div>
+      <div>프레임 2개를 선택하면<br>연결 준비됩니다</div>
+    </div>
+    <div id="preview-ready" style="display:none">
+      <div class="preview-frames">
+        <div class="preview-frame" id="preview-start">—</div>
+        <div class="preview-arrow">→</div>
+        <div class="preview-frame" id="preview-end">—</div>
+      </div>
+      <div class="preview-hint">인터랙션 유형과 레이블을 설정 후 연결하세요</div>
+    </div>
+  </div>
+
+  <!-- 인터랙션 유형 -->
+  <div class="form-row">
+    <label class="form-label">인터랙션 유형</label>
+    <div class="type-grid" id="type-grid"></div>
+  </div>
+
+  <!-- 레이블 -->
+  <div class="form-row">
+    <label class="form-label">레이블 (선택)</label>
+    <input type="text" id="input-label" placeholder="예: 버튼 클릭, 스와이프..." />
+  </div>
+
+  <!-- 선 종류 -->
+  <div class="form-row">
+    <label class="form-label">선 종류</label>
+    <div class="line-toggle">
+      <button class="line-btn active" data-line="ELBOWED">⌐ 꺾인 선</button>
+      <button class="line-btn" data-line="STRAIGHT">→ 직선</button>
+    </div>
+  </div>
+
+  <!-- 화살표 방향 -->
+  <div class="form-row">
+    <label class="form-label">방향</label>
+    <div class="dir-row" id="dir-row">
+      <button class="dir-btn active" data-dir="forward"  title="출발→도착">→</button>
+      <button class="dir-btn"        data-dir="backward" title="도착→출발">←</button>
+      <button class="dir-btn"        data-dir="both"     title="양방향">↔</button>
+      <button class="dir-btn"        data-dir="none"     title="화살표 없음">—</button>
+    </div>
+  </div>
+
+  <!-- 선 굵기 -->
+  <div class="form-row">
+    <label class="form-label">선 굵기</label>
+    <div class="weight-row" id="weight-row">
+      <button class="weight-btn" data-w="1">1px</button>
+      <button class="weight-btn active" data-w="2">2px</button>
+      <button class="weight-btn" data-w="3">3px</button>
+      <button class="weight-btn" data-w="4">4px</button>
+      <button class="weight-btn" data-w="6">6px</button>
+    </div>
+  </div>
+
+  <button class="btn btn-primary" id="btn-connect" disabled>연결하기</button>
+</div>
+
+<!-- ── 목록 탭 ────────────────────────────────────── -->
+<div class="panel" id="tab-list">
+
+  <p class="section-title">프레임 목록 <span id="frame-count" style="font-weight:400;text-transform:none"></span></p>
+  <div id="frame-list" class="frame-list"></div>
+
+  <div class="row" style="margin-bottom:10px">
+    <button class="btn btn-ghost" id="btn-add" style="flex:1">＋ 선택한 프레임 추가</button>
+    <button class="btn btn-ghost btn-danger" id="btn-clear-frames">초기화</button>
+  </div>
+
+  <hr class="divider" />
+
+  <p class="section-title">연결 목록 <span id="conn-count" style="font-weight:400;text-transform:none"></span></p>
+  <div id="conn-list" class="conn-list"></div>
+</div>
+
+<!-- ── 배치 탭 ────────────────────────────────────── -->
+<div class="panel" id="tab-arrange">
+  <p class="section-title">자동 배치</p>
+  <div class="arrange-grid">
+    <button class="arrange-btn" data-dir="horizontal">
+      <div class="arrange-icon">⬌</div>가로
+    </button>
+    <button class="arrange-btn" data-dir="vertical">
+      <div class="arrange-icon">⬍</div>세로
+    </button>
+    <button class="arrange-btn" data-dir="grid">
+      <div class="arrange-icon">⊞</div>격자
+    </button>
+  </div>
+
+  <div class="form-row">
+    <label class="form-label">프레임 간격</label>
+    <div class="gap-row">
+      <input type="range" id="gap-slider" min="40" max="400" value="120" step="10" />
+      <span class="gap-value" id="gap-display">120px</span>
+    </div>
+  </div>
+
+  <hr class="divider" />
+  <p class="hint">💡 목록 탭에서 추가한 프레임 순서로 배치됩니다.</p>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// ── 상태 ────────────────────────────────────
+let frames = [];       // { id, name }[]
+let connections = [];  // { connectorId, startId, endId, typeId, label, labelGroupId, startName, endName }[]
+let selected = [];     // 현재 선택된 프레임 (최대 2개) { id, name }[]
+let selectedType      = 'default';
+let selectedLine      = 'ELBOWED';
+let selectedWeight    = 2;
+let selectedDirection = 'forward';
+let instantConnect = false;
+let lastInstantPair = '';
+
+const TYPES = [
+  { id: 'default',   label: '기본 이동',  color: '#4C6FFF', endCap: 'ARROW_EQUILATERAL', dashed: false },
+  { id: 'condition', label: '조건/분기',  color: '#F59E0B', endCap: 'ARROW_EQUILATERAL', dashed: true  },
+  { id: 'back',      label: '뒤로가기',   color: '#8E8E93', endCap: 'ARROW_LINES',       dashed: false },
+  { id: 'modal',     label: '팝업/모달',  color: '#9B59B6', endCap: 'CIRCLE_FILLED',     dashed: false },
+  { id: 'error',     label: '오류/경고',  color: '#E53E3E', endCap: 'ARROW_EQUILATERAL', dashed: true  },
+  { id: 'auto',      label: '자동 이동',  color: '#38A169', endCap: 'TRIANGLE_FILLED',   dashed: false },
+];
+
+function colorToBg(hex) {
+  return hex + '1a'; // ~10% opacity (hex alpha)
+}
+
+// 커스텀 색상 로드/저장
+function loadTypeColors() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('flowmap_type_colors') || '{}');
+    TYPES.forEach(t => { if (saved[t.id]) t.color = saved[t.id]; });
+  } catch (e) {}
+}
+function saveTypeColors() {
+  const obj = {};
+  TYPES.forEach(t => { obj[t.id] = t.color; });
+  localStorage.setItem('flowmap_type_colors', JSON.stringify(obj));
+}
+loadTypeColors();
+
+// ── 탭 전환 ─────────────────────────────────
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById('tab-' + tab.dataset.tab).classList.add('active');
+  });
+});
+
+// ── 즉시 연결 토글 ────────────────────────────
+document.getElementById('toggle-instant').addEventListener('change', e => {
+  instantConnect = e.target.checked;
+  tryInstantConnect();
+});
+
+// ── 인터랙션 타입 ────────────────────────────
+function renderTypeGrid() {
+  const grid = document.getElementById('type-grid');
+  grid.innerHTML = TYPES.map(t => `
+    <div class="type-chip ${t.id === selectedType ? 'selected' : ''}"
+         data-type="${t.id}" style="--c:${t.color};--bg:${colorToBg(t.color)}">
+      <div class="chip-dot-wrap" title="클릭: 색상 변경">
+        <div class="chip-dot"></div>
+        <input type="color" class="chip-color-input" value="${t.color}" data-typeid="${t.id}" />
+      </div>
+      ${t.label}
+    </div>`).join('');
+  grid.querySelectorAll('.type-chip').forEach(chip => {
+    chip.addEventListener('click', () => { selectedType = chip.dataset.type; renderTypeGrid(); });
+  });
+  grid.querySelectorAll('.chip-color-input').forEach(input => {
+    input.addEventListener('click', e => e.stopPropagation());
+    input.addEventListener('change', e => {
+      const typeId = e.target.dataset.typeid;
+      const t = TYPES.find(t => t.id === typeId);
+      if (t) { t.color = e.target.value; saveTypeColors(); renderTypeGrid(); }
+    });
+  });
+}
+renderTypeGrid();
+
+// ── 선 종류 ──────────────────────────────────
+document.querySelectorAll('.line-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.line-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    selectedLine = btn.dataset.line;
+  });
+});
+
+// ── 화살표 방향 ──────────────────────────────
+document.querySelectorAll('.dir-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.dir-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    selectedDirection = btn.dataset.dir;
+  });
+});
+
+// ── 선 굵기 ──────────────────────────────────
+document.querySelectorAll('.weight-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.weight-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    selectedWeight = parseInt(btn.dataset.w);
+  });
+});
+
+// ── 선택 프리뷰 업데이트 ──────────────────────
+function updateSelectionPreview() {
+  const preview   = document.getElementById('selection-preview');
+  const empty     = document.getElementById('preview-empty');
+  const ready     = document.getElementById('preview-ready');
+  const btnConn   = document.getElementById('btn-connect');
+  const has2      = selected.length === 2;
+
+  preview.classList.toggle('ready', has2);
+  empty.style.display = has2 ? 'none' : '';
+  ready.style.display  = has2 ? '' : 'none';
+  btnConn.disabled = !has2;
+
+  if (has2) {
+    document.getElementById('preview-start').textContent = selected[0].name;
+    document.getElementById('preview-end').textContent   = selected[1].name;
+  }
+}
+
+// ── 즉시 연결 ────────────────────────────────
+function tryInstantConnect() {
+  if (!instantConnect || selected.length !== 2) return;
+  const pair = selected[0].id + '|' + selected[1].id;
+  if (pair === lastInstantPair) return;
+  lastInstantPair = pair;
+  sendConnect(selected[0].id, selected[1].id);
+}
+
+function sendConnect(startId, endId) {
+  const t = TYPES.find(t => t.id === selectedType);
+  parent.postMessage({ pluginMessage: {
+    type: 'connect', startId, endId,
+    typeId: selectedType,
+    label: document.getElementById('input-label').value,
+    lineType: selectedLine,
+    strokeWeight: selectedWeight,
+    direction: selectedDirection,
+    endCap: t.endCap, color: t.color, dashed: t.dashed,
+  }}, '*');
+  document.getElementById('input-label').value = '';
+}
+
+// ── 연결하기 버튼 ──────────────────────────────
+document.getElementById('btn-connect').addEventListener('click', () => {
+  if (selected.length !== 2) return;
+  sendConnect(selected[0].id, selected[1].id);
+});
+
+// ── 프레임 목록 렌더링 ─────────────────────────
+function renderFrameList() {
+  const el = document.getElementById('frame-list');
+  document.getElementById('frame-count').textContent = frames.length ? `(${frames.length})` : '';
+  if (frames.length === 0) {
+    el.innerHTML = `<div class="empty-state"><div class="empty-icon">🖼</div>
+      <div>캔버스에서 프레임을 선택 후<br>추가 버튼을 눌러주세요</div></div>`;
+    return;
+  }
+  el.innerHTML = frames.map((f, i) => `
+    <div class="frame-card" data-id="${f.id}">
+      <div class="frame-num">${i + 1}</div>
+      <div class="frame-name" title="${f.name}">${f.name}</div>
+      <div class="remove-btn" data-id="${f.id}">×</div>
+    </div>`).join('');
+  el.querySelectorAll('.frame-card').forEach(card => {
+    card.addEventListener('click', e => {
+      if (e.target.classList.contains('remove-btn')) return;
+      parent.postMessage({ pluginMessage: { type: 'focus-frame', id: card.dataset.id } }, '*');
+    });
+  });
+  el.querySelectorAll('.remove-btn').forEach(btn => {
+    btn.addEventListener('click', () =>
+      parent.postMessage({ pluginMessage: { type: 'remove-frame', id: btn.dataset.id } }, '*'));
+  });
+}
+
+// ── 연결 목록 렌더링 ───────────────────────────
+function renderConnList() {
+  const el = document.getElementById('conn-list');
+  document.getElementById('conn-count').textContent = connections.length ? `(${connections.length})` : '';
+  if (connections.length === 0) {
+    el.innerHTML = `<div class="empty-state"><div class="empty-icon">↗</div>
+      <div>아직 연결이 없습니다</div></div>`;
+    return;
+  }
+  el.innerHTML = connections.map(c => {
+    const t = TYPES.find(t => t.id === c.typeId) || TYPES[0];
+    return `
+    <div class="conn-card">
+      <div class="conn-dot" style="background:${t.color}"></div>
+      <div class="conn-info">
+        <div class="conn-route">${c.startName} → ${c.endName}</div>
+        ${c.label ? `<div class="conn-label">${c.label}</div>` : ''}
+      </div>
+      <div class="conn-actions">
+        <button class="icon-btn" data-focus="${c.connectorId}" title="포커스">⌖</button>
+        <button class="icon-btn danger" data-delete="${c.connectorId}" title="삭제">✕</button>
+      </div>
+    </div>`;
+  }).join('');
+  el.querySelectorAll('[data-focus]').forEach(btn =>
+    btn.addEventListener('click', () =>
+      parent.postMessage({ pluginMessage: { type: 'focus-conn', connectorId: btn.dataset.focus } }, '*')));
+  el.querySelectorAll('[data-delete]').forEach(btn =>
+    btn.addEventListener('click', () =>
+      parent.postMessage({ pluginMessage: { type: 'delete-conn', connectorId: btn.dataset.delete } }, '*')));
+}
+
+// ── 프레임 추가 / 초기화 ─────────────────────────
+document.getElementById('btn-add').addEventListener('click', () =>
+  parent.postMessage({ pluginMessage: { type: 'add-selection' } }, '*'));
+
+document.getElementById('btn-clear-frames').addEventListener('click', () => {
+  if (frames.length === 0) return;
+  if (confirm('프레임 목록을 초기화할까요?\n(캔버스의 프레임과 선은 유지됩니다)'))
+    parent.postMessage({ pluginMessage: { type: 'clear-frames' } }, '*');
+});
+
+// ── 자동 배치 ────────────────────────────────────
+document.querySelectorAll('.arrange-btn').forEach(btn => {
+  btn.addEventListener('click', () =>
+    parent.postMessage({ pluginMessage: {
+      type: 'arrange', direction: btn.dataset.dir,
+      gap: parseInt(document.getElementById('gap-slider').value),
+    }}, '*'));
+});
+document.getElementById('gap-slider').addEventListener('input', e => {
+  document.getElementById('gap-display').textContent = e.target.value + 'px';
+});
+
+// ── 플러그인 → UI ────────────────────────────────
+window.onmessage = event => {
+  const msg = event.data.pluginMessage;
+  if (!msg) return;
+  if (msg.type === 'sync') {
+    frames      = msg.frames;
+    connections = msg.connections;
+    const newPair = msg.selected.length === 2 ? msg.selected[0].id + '|' + msg.selected[1].id : '';
+    if (newPair !== lastInstantPair) lastInstantPair = '';
+    selected    = msg.selected;
+    renderFrameList();
+    renderConnList();
+    updateSelectionPreview();
+    tryInstantConnect();
+  } else if (msg.type === 'toast') {
+    showToast(msg.message, msg.isError);
+  }
+};
+
+// ── 토스트 ───────────────────────────────────────
+let toastTimer = null;
+function showToast(msg, isError = false) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = 'show' + (isError ? ' error' : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = ''; }, 2500);
+}
+
+// ── 초기화 ───────────────────────────────────────
+parent.postMessage({ pluginMessage: { type: 'init' } }, '*');
+</script>
+</body>
+</html>

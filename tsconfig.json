@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "target": "ES6",
+    "lib": ["ES6"],
+    "strict": true,
+    "lib": ["ES6", "ES2016"],
+    "typeRoots": ["./node_modules"],
+    "types": ["@figma/plugin-typings"],
+    "outDir": "./out"
+  },
+  "include": ["code.ts"]
+}

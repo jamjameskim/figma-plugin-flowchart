@@ -1,0 +1,10 @@
+{
+  "name": "FlowMap - 사용자 흐름 설계",
+  "id": "1621438383307065818",
+  "api": "1.0.0",
+  "main": "code.js",
+  "ui": "ui.html",
+  "editorType": ["figma", "figjam"],
+  "documentAccess": "dynamic-page",
+  "networkAccess": { "allowedDomains": ["none"] }
+}

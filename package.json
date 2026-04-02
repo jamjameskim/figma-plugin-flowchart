@@ -1,0 +1,12 @@
+{
+  "name": "figma-flow-plugin",
+  "version": "1.0.0",
+  "scripts": {
+    "build": "tsc",
+    "watch": "tsc --watch"
+  },
+  "devDependencies": {
+    "@figma/plugin-typings": "^1.124.0",
+    "typescript": "^5.0.0"
+  }
+}
