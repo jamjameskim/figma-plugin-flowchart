@@ -11,6 +11,8 @@ interface StoredConnection {
   label: string;
   labelGroupId: string | null;
   isVector: boolean; // true = LINE 노드 (documentchange로 직접 업데이트 필요)
+  startMagnet?: Magnet;
+  endMagnet?: Magnet;
 }
 
 figma.showUI(__html__, { width: 320, height: 560, title: 'FlowMap' });
@@ -121,7 +123,7 @@ async function updateConnLine(conn: StoredConnection): Promise<void> {
   const eBox = (endNode as FrameNode).absoluteBoundingBox;
   if (!sBox || !eBox) return;
 
-  const magnets = calcMagnets(sBox, eBox);
+  const magnets = getConnectionMagnets(conn, sBox, eBox);
   const connNode = figma.currentPage.findOne(n => n.id === conn.connectorId);
 
   if (connNode) {
@@ -132,9 +134,9 @@ async function updateConnLine(conn: StoredConnection): Promise<void> {
       c.connectorEnd   = { endpointNodeId: conn.endId,   magnet: magnets.end };
     } else if (connNode.type === 'LINE' || connNode.type === 'VECTOR') {
       // VectorNode 폴백: 경로 재계산
-      const p1 = edgePoint(sBox, magnets.start);
-      const p2 = edgePoint(eBox, magnets.end);
       if (connNode.type === 'LINE') {
+        const p1 = edgePoint(sBox, magnets.start);
+        const p2 = edgePoint(eBox, magnets.end);
         // 구형 LINE 노드 호환
         const dx = p2.x - p1.x, dy = p2.y - p1.y;
         const len = Math.sqrt(dx * dx + dy * dy);
@@ -146,18 +148,7 @@ async function updateConnLine(conn: StoredConnection): Promise<void> {
         const v = connNode as VectorNode;
         const origNet = v.vectorNetwork;
         const isElbowed = origNet.vertices.length === 4;
-        let wpts: Array<{ x: number; y: number }>;
-        if (isElbowed) {
-          if (magnets.start === 'RIGHT' || magnets.start === 'LEFT') {
-            const mx = (p1.x + p2.x) / 2;
-            wpts = [p1, { x: mx, y: p1.y }, { x: mx, y: p2.y }, p2];
-          } else {
-            const my = (p1.y + p2.y) / 2;
-            wpts = [p1, { x: p1.x, y: my }, { x: p2.x, y: my }, p2];
-          }
-        } else {
-          wpts = [p1, p2];
-        }
+        const wpts = getRoutePoints(sBox, eBox, magnets, isElbowed ? 'ELBOWED' : 'STRAIGHT');
         const minX = Math.min(...wpts.map(p => p.x));
         const minY = Math.min(...wpts.map(p => p.y));
         const newVerts = wpts.map((p, i) => ({
@@ -265,9 +256,11 @@ async function handleConnect(msg: { [key: string]: unknown }): Promise<void> {
   const eBox = (endNode as FrameNode).absoluteBoundingBox;
   if (!sBox || !eBox) { toast('프레임 위치를 확인할 수 없습니다.', true); return; }
 
-  const rgb     = hexToRgb(msg.color as string);
-  const magnets = calcMagnets(sBox, eBox);
-  const label   = ((msg.label as string) ?? '').trim();
+  const rgb = hexToRgb(msg.color as string);
+  const startMagnet = normalizeMagnetPreference(msg.startMagnet);
+  const endMagnet = normalizeMagnetPreference(msg.endMagnet);
+  const magnets = resolveConnectionMagnets(startId, endId, sBox, eBox, startMagnet, endMagnet);
+  const label = ((msg.label as string) ?? '').trim();
 
   let connectorId: string;
   let isVector = false;
@@ -287,7 +280,7 @@ async function handleConnect(msg: { [key: string]: unknown }): Promise<void> {
   // 이 Figma Design 버전에서 createConnector 미지원 → VectorNode 사용
   // documentchange 이벤트로 프레임 이동 감지 후 경로 재계산
   const v = await createVectorArrow(
-    sBox, eBox, rgb, msg.dashed as boolean,
+    sBox, eBox, magnets, rgb, msg.dashed as boolean,
     strokeWeight, startCap as StrokeCap, endCap as StrokeCap, lineType
   );
 
@@ -301,7 +294,10 @@ async function handleConnect(msg: { [key: string]: unknown }): Promise<void> {
   }
 
   const conns = getStoredConns();
-  conns.push({ connectorId, startId, endId, typeId: msg.typeId as string, label, labelGroupId, isVector });
+  conns.push({
+    connectorId, startId, endId, typeId: msg.typeId as string, label, labelGroupId, isVector,
+    startMagnet: magnets.start, endMagnet: magnets.end,
+  });
   saveConns(conns);
   syncUI();
   } catch (e) {
@@ -312,6 +308,7 @@ async function handleConnect(msg: { [key: string]: unknown }): Promise<void> {
 // ─── 연결선 도우미 ────────────────────────────────────────────
 
 type Magnet = 'TOP' | 'BOTTOM' | 'LEFT' | 'RIGHT';
+type MagnetPreference = Magnet | 'AUTO';
 
 function calcMagnets(s: Rect, e: Rect): { start: Magnet; end: Magnet } {
   const dx = (e.x + e.width / 2) - (s.x + s.width / 2);
@@ -320,6 +317,167 @@ function calcMagnets(s: Rect, e: Rect): { start: Magnet; end: Magnet } {
   if (a < Math.PI / 4 || a > 3 * Math.PI / 4)
     return dx > 0 ? { start: 'RIGHT', end: 'LEFT' } : { start: 'LEFT', end: 'RIGHT' };
   return dy > 0 ? { start: 'BOTTOM', end: 'TOP' } : { start: 'TOP', end: 'BOTTOM' };
+}
+
+function normalizeMagnetPreference(value: unknown): MagnetPreference {
+  return value === 'TOP' || value === 'BOTTOM' || value === 'LEFT' || value === 'RIGHT'
+    ? value
+    : 'AUTO';
+}
+
+function getPrimaryAxis(s: Rect, e: Rect): 'horizontal' | 'vertical' {
+  const dx = (e.x + e.width / 2) - (s.x + s.width / 2);
+  const dy = (e.y + e.height / 2) - (s.y + s.height / 2);
+  const a  = Math.abs(Math.atan2(dy, dx));
+  return (a < Math.PI / 4 || a > 3 * Math.PI / 4) ? 'horizontal' : 'vertical';
+}
+
+function getConnectionMagnets(
+  conn: StoredConnection,
+  s: Rect,
+  e: Rect
+): { start: Magnet; end: Magnet } {
+  if (conn.startMagnet && conn.endMagnet) {
+    return { start: conn.startMagnet, end: conn.endMagnet };
+  }
+  return calcMagnets(s, e);
+}
+
+function getMagnetCandidates(s: Rect, e: Rect): Array<{ start: Magnet; end: Magnet }> {
+  const base = calcMagnets(s, e);
+  const axis = getPrimaryAxis(s, e);
+  const candidates: Array<{ start: Magnet; end: Magnet }> = axis === 'horizontal'
+    ? [
+        base,
+        { start: 'BOTTOM', end: 'BOTTOM' },
+        { start: 'TOP', end: 'TOP' },
+        base.start === 'RIGHT'
+          ? { start: 'LEFT', end: 'RIGHT' }
+          : { start: 'RIGHT', end: 'LEFT' },
+      ]
+    : [
+        base,
+        { start: 'RIGHT', end: 'RIGHT' },
+        { start: 'LEFT', end: 'LEFT' },
+        base.start === 'BOTTOM'
+          ? { start: 'TOP', end: 'BOTTOM' }
+          : { start: 'BOTTOM', end: 'TOP' },
+      ];
+
+  candidates.sort((a, b) => scoreMagnetPair(s, e, a) - scoreMagnetPair(s, e, b));
+  return candidates;
+}
+
+function scoreMagnetPair(
+  s: Rect,
+  e: Rect,
+  pair: { start: Magnet; end: Magnet }
+): number {
+  const p1 = edgePoint(s, pair.start);
+  const p2 = edgePoint(e, pair.end);
+  const dx = p2.x - p1.x;
+  const dy = p2.y - p1.y;
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
+function findAvailableMagnets(
+  startId: string,
+  endId: string,
+  s: Rect,
+  e: Rect
+): { start: Magnet; end: Magnet } {
+  const related = getStoredConns().filter(conn =>
+    (conn.startId === startId && conn.endId === endId) ||
+    (conn.startId === endId && conn.endId === startId)
+  );
+  const startUsage = new Map<Magnet, number>();
+  const endUsage = new Map<Magnet, number>();
+
+  for (const conn of related) {
+    let relatedStartMagnet = conn.startMagnet;
+    let relatedEndMagnet = conn.endMagnet;
+
+    if (!relatedStartMagnet || !relatedEndMagnet) {
+      const relatedStartNode = figma.currentPage.findOne(n => n.id === conn.startId);
+      const relatedEndNode = figma.currentPage.findOne(n => n.id === conn.endId);
+      const relatedStartBox = (relatedStartNode as FrameNode | ComponentNode | ComponentSetNode | null)?.absoluteBoundingBox;
+      const relatedEndBox = (relatedEndNode as FrameNode | ComponentNode | ComponentSetNode | null)?.absoluteBoundingBox;
+      if (relatedStartBox && relatedEndBox) {
+        const inferred = calcMagnets(relatedStartBox, relatedEndBox);
+        relatedStartMagnet = inferred.start;
+        relatedEndMagnet = inferred.end;
+      }
+    }
+
+    if (!relatedStartMagnet || !relatedEndMagnet) continue;
+
+    if (conn.startId === startId && conn.endId === endId) {
+      startUsage.set(relatedStartMagnet, (startUsage.get(relatedStartMagnet) ?? 0) + 1);
+      endUsage.set(relatedEndMagnet, (endUsage.get(relatedEndMagnet) ?? 0) + 1);
+    } else {
+      startUsage.set(relatedEndMagnet, (startUsage.get(relatedEndMagnet) ?? 0) + 1);
+      endUsage.set(relatedStartMagnet, (endUsage.get(relatedStartMagnet) ?? 0) + 1);
+    }
+  }
+
+  const candidates = getMagnetCandidates(s, e);
+  let best = candidates[0];
+  let bestScore = Number.POSITIVE_INFINITY;
+
+  for (const candidate of candidates) {
+    const usageScore =
+      (startUsage.get(candidate.start) ?? 0) +
+      (endUsage.get(candidate.end) ?? 0);
+    const distanceScore = scoreMagnetPair(s, e, candidate) / 100000;
+    const score = usageScore + distanceScore;
+    if (score < bestScore) {
+      best = candidate;
+      bestScore = score;
+    }
+  }
+
+  return best;
+}
+
+function resolveConnectionMagnets(
+  startId: string,
+  endId: string,
+  s: Rect,
+  e: Rect,
+  startPreference: MagnetPreference,
+  endPreference: MagnetPreference
+): { start: Magnet; end: Magnet } {
+  if (startPreference !== 'AUTO' && endPreference !== 'AUTO') {
+    return { start: startPreference, end: endPreference };
+  }
+
+  const autoChoice = findAvailableMagnets(startId, endId, s, e);
+  if (startPreference === 'AUTO' && endPreference === 'AUTO') return autoChoice;
+
+  const candidates = getMagnetCandidates(s, e).filter(candidate =>
+    (startPreference === 'AUTO' || candidate.start === startPreference) &&
+    (endPreference === 'AUTO' || candidate.end === endPreference)
+  );
+
+  if (candidates.length === 0) {
+    return {
+      start: startPreference === 'AUTO' ? autoChoice.start : startPreference,
+      end: endPreference === 'AUTO' ? autoChoice.end : endPreference,
+    };
+  }
+
+  candidates.sort((a, b) => {
+    const aPenalty =
+      (a.start === autoChoice.start ? 0 : 1) +
+      (a.end === autoChoice.end ? 0 : 1);
+    const bPenalty =
+      (b.start === autoChoice.start ? 0 : 1) +
+      (b.end === autoChoice.end ? 0 : 1);
+    if (aPenalty !== bPenalty) return aPenalty - bPenalty;
+    return scoreMagnetPair(s, e, a) - scoreMagnetPair(s, e, b);
+  });
+
+  return candidates[0];
 }
 
 function edgePoint(b: Rect, m: Magnet): { x: number; y: number } {
@@ -331,27 +489,48 @@ function edgePoint(b: Rect, m: Magnet): { x: number; y: number } {
   return { x: cx, y: cy };
 }
 
+function getRoutePoints(
+  s: Rect,
+  e: Rect,
+  magnets: { start: Magnet; end: Magnet },
+  lineType: string
+): Array<{ x: number; y: number }> {
+  const p1 = edgePoint(s, magnets.start);
+  const p2 = edgePoint(e, magnets.end);
+
+  if (lineType !== 'ELBOWED') return [p1, p2];
+
+  if (magnets.start === magnets.end) {
+    if (magnets.start === 'BOTTOM') {
+      const routeY = Math.max(s.y + s.height, e.y + e.height) + 40;
+      return [p1, { x: p1.x, y: routeY }, { x: p2.x, y: routeY }, p2];
+    }
+    if (magnets.start === 'TOP') {
+      const routeY = Math.min(s.y, e.y) - 40;
+      return [p1, { x: p1.x, y: routeY }, { x: p2.x, y: routeY }, p2];
+    }
+    if (magnets.start === 'RIGHT') {
+      const routeX = Math.max(s.x + s.width, e.x + e.width) + 40;
+      return [p1, { x: routeX, y: p1.y }, { x: routeX, y: p2.y }, p2];
+    }
+    const routeX = Math.min(s.x, e.x) - 40;
+    return [p1, { x: routeX, y: p1.y }, { x: routeX, y: p2.y }, p2];
+  }
+
+  if (magnets.start === 'RIGHT' || magnets.start === 'LEFT') {
+    const mx = (p1.x + p2.x) / 2;
+    return [p1, { x: mx, y: p1.y }, { x: mx, y: p2.y }, p2];
+  }
+
+  const my = (p1.y + p2.y) / 2;
+  return [p1, { x: p1.x, y: my }, { x: p2.x, y: my }, p2];
+}
+
 async function createVectorArrow(
-  s: Rect, e: Rect, rgb: RGB, dashed: boolean, strokeWeight: number,
+  s: Rect, e: Rect, magnets: { start: Magnet; end: Magnet }, rgb: RGB, dashed: boolean, strokeWeight: number,
   startCap: StrokeCap, endCap: StrokeCap, lineType: string
 ): Promise<VectorNode> {
-  const mag = calcMagnets(s, e);
-  const p1  = edgePoint(s, mag.start);
-  const p2  = edgePoint(e, mag.end);
-
-  // 월드 좌표 경유점 계산
-  let wpts: Array<{ x: number; y: number }>;
-  if (lineType === 'ELBOWED') {
-    if (mag.start === 'RIGHT' || mag.start === 'LEFT') {
-      const mx = (p1.x + p2.x) / 2;
-      wpts = [p1, { x: mx, y: p1.y }, { x: mx, y: p2.y }, p2];
-    } else {
-      const my = (p1.y + p2.y) / 2;
-      wpts = [p1, { x: p1.x, y: my }, { x: p2.x, y: my }, p2];
-    }
-  } else {
-    wpts = [p1, p2];
-  }
+  const wpts = getRoutePoints(s, e, magnets, lineType);
 
   // 바운딩박스 기준 로컬 좌표로 변환
   const minX = Math.min(...wpts.map(p => p.x));

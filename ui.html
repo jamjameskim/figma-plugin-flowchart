@@ -125,6 +125,11 @@ input[type="text"], select {
   color: #1a1a1a; outline: none; transition: border-color 0.15s;
 }
 input[type="text"]:focus, select:focus { border-color: #4C6FFF; }
+.magnet-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
 
 /* ── 선 종류 ── */
 .line-toggle { display: flex; gap: 5px; margin-bottom: 10px; }
@@ -294,6 +299,26 @@ input[type="text"]:focus, select:focus { border-color: #4C6FFF; }
     <input type="text" id="input-label" placeholder="예: 버튼 클릭, 스와이프..." />
   </div>
 
+  <div class="form-row">
+    <label class="form-label">연결 면</label>
+    <div class="magnet-grid">
+      <select id="select-start-magnet">
+        <option value="AUTO">출발: 자동</option>
+        <option value="TOP">출발: 위</option>
+        <option value="RIGHT">출발: 오른쪽</option>
+        <option value="BOTTOM">출발: 아래</option>
+        <option value="LEFT">출발: 왼쪽</option>
+      </select>
+      <select id="select-end-magnet">
+        <option value="AUTO">도착: 자동</option>
+        <option value="TOP">도착: 위</option>
+        <option value="RIGHT">도착: 오른쪽</option>
+        <option value="BOTTOM">도착: 아래</option>
+        <option value="LEFT">도착: 왼쪽</option>
+      </select>
+    </div>
+  </div>
+
   <!-- 선 종류 -->
   <div class="form-row">
     <label class="form-label">선 종류</label>
@@ -384,6 +409,8 @@ let selectedType      = 'default';
 let selectedLine      = 'ELBOWED';
 let selectedWeight    = 2;
 let selectedDirection = 'forward';
+let selectedStartMagnet = 'AUTO';
+let selectedEndMagnet = 'AUTO';
 let instantConnect = false;
 let lastInstantPair = '';
 
@@ -483,6 +510,14 @@ document.querySelectorAll('.weight-btn').forEach(btn => {
   });
 });
 
+document.getElementById('select-start-magnet').addEventListener('change', e => {
+  selectedStartMagnet = e.target.value;
+});
+
+document.getElementById('select-end-magnet').addEventListener('change', e => {
+  selectedEndMagnet = e.target.value;
+});
+
 // ── 선택 프리뷰 업데이트 ──────────────────────
 function updateSelectionPreview() {
   const preview   = document.getElementById('selection-preview');
@@ -517,6 +552,8 @@ function sendConnect(startId, endId) {
     type: 'connect', startId, endId,
     typeId: selectedType,
     label: document.getElementById('input-label').value,
+    startMagnet: selectedStartMagnet,
+    endMagnet: selectedEndMagnet,
     lineType: selectedLine,
     strokeWeight: selectedWeight,
     direction: selectedDirection,
