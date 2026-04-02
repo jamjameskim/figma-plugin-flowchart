@@ -1,6 +1,6 @@
 ### 피그마에 import 하는 방법
 
-- 소스코드 다운로드: 아래 파일들을 다운로드합니다.
+- 소스코드 다운로드: 아래 파일들을 다운로드합니다. (그냥 download zip해도 됩니다~)
   1. manifest.json
   2. code.js
   3. ui.html
